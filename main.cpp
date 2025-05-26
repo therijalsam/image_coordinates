@@ -1,4 +1,6 @@
 #include <iostream>
+#include <vector>
+#include <fstream>
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
 #include <imgui.h>
@@ -20,7 +22,10 @@ int main(int argc, char* argv[]) {
     SDL_Rect dstRect = {0, 0, 0, 0};
     int imgWidth = 0, imgHeight = 0;
 
-    // Load default image
+    std::string currentImage = "image.png";
+    std::vector<SDL_Point> clickPoints;
+    bool finished = false;
+
     SDL_Surface* surface = IMG_Load("image.png");
     if (surface) {
         texture = SDL_CreateTextureFromSurface(renderer, surface);
@@ -30,7 +35,6 @@ int main(int argc, char* argv[]) {
         dstRect = {400 - imgWidth / 2, 300 - imgHeight / 2, imgWidth, imgHeight};
     }
 
-    // ImGui setup
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO(); (void)io;
@@ -40,8 +44,6 @@ int main(int argc, char* argv[]) {
 
     bool running = true;
     SDL_Event event;
-    int clickX = 0, clickY = 0;
-    bool clicked = false;
 
     while (running) {
         while (SDL_PollEvent(&event)) {
@@ -49,28 +51,30 @@ int main(int argc, char* argv[]) {
             if (event.type == SDL_QUIT)
                 running = false;
 
-            // Handle image click only if not clicking ImGui
-            if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
+            if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT && !finished) {
                 if (!ImGui::GetIO().WantCaptureMouse) {
                     int mx = event.button.x;
                     int my = event.button.y;
-                    clickX = mx - (dstRect.x + dstRect.w / 2);
-                    clickY = (dstRect.y + dstRect.h / 2) - my; // Y flipped (Cartesian)
-                    clicked = true;
+                    clickPoints.push_back({mx, my});
                 }
             }
         }
 
-        // ImGui UI
         ImGui_ImplSDLRenderer2_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
 
         ImGui::Begin("Image Viewer");
-        if (clicked)
-            ImGui::Text("Click: X = %d, Y = %d (relative to center)", clickX, clickY);
-        else
-            ImGui::Text("Click inside the image to see coordinates.");
+        if (!clickPoints.empty()) {
+            ImGui::Text("Click Coordinates:");
+            for (size_t i = 0; i < clickPoints.size(); ++i) {
+                int relX = clickPoints[i].x - (dstRect.x + dstRect.w / 2);
+                int relY = (dstRect.y + dstRect.h / 2) - clickPoints[i].y;
+                ImGui::BulletText("%zu: X = %d, Y = %d", i + 1, relX, relY);
+            }
+        } else {
+            ImGui::Text("Click inside the image to mark coordinates.");
+        }
 
         if (ImGui::Button("Load Image")) {
             IGFD::FileDialogConfig config;
@@ -78,9 +82,30 @@ int main(int argc, char* argv[]) {
             ImGuiFileDialog::Instance()->OpenDialog("ChooseFileDlgKey", "Choose Image", ".png,.jpg,.jpeg,.bmp", config);
         }
 
+        if (!finished && !clickPoints.empty()) {
+            if (ImGui::Button("Finish")) {
+                finished = true;
+
+                // Append to details.txt
+                std::ofstream fout("/home/samrakshan-s-pc/CLionProjects/untitled2/details.txt", std::ios::app);
+                if (fout.is_open()) {
+                    fout << "Image: " << currentImage << "\n";
+                    for (size_t i = 0; i < clickPoints.size(); ++i) {
+                        int relX = clickPoints[i].x - (dstRect.x + dstRect.w / 2);
+                        int relY = (dstRect.y + dstRect.h / 2) - clickPoints[i].y;
+                        fout << i + 1 << ": X = " << relX << ", Y = " << relY << "\n";
+                    }
+                    fout << "\n"; // blank line after each image block
+                    fout.close();
+                    std::cout << "Coordinates appended to details.txt\n";
+                }
+            }
+        }
+
         if (ImGuiFileDialog::Instance()->Display("ChooseFileDlgKey")) {
             if (ImGuiFileDialog::Instance()->IsOk()) {
                 std::string filePath = ImGuiFileDialog::Instance()->GetFilePathName();
+                currentImage = filePath.substr(filePath.find_last_of("/\\") + 1);
                 if (texture) SDL_DestroyTexture(texture);
                 SDL_Surface* newSurface = IMG_Load(filePath.c_str());
                 if (newSurface) {
@@ -89,15 +114,19 @@ int main(int argc, char* argv[]) {
                     imgHeight = newSurface->h;
                     SDL_FreeSurface(newSurface);
                     dstRect = {400 - imgWidth / 2, 300 - imgHeight / 2, imgWidth, imgHeight};
+
+                    // Reset for new image
+                    clickPoints.clear();
+                    finished = false;
                 } else {
                     std::cerr << "IMG_Load Error: " << IMG_GetError() << std::endl;
                 }
             }
             ImGuiFileDialog::Instance()->Close();
         }
+
         ImGui::End();
 
-        // Render SDL
         SDL_SetRenderDrawColor(renderer, 30, 30, 30, 255);
         SDL_RenderClear(renderer);
 
@@ -112,12 +141,23 @@ int main(int argc, char* argv[]) {
                                           dstRect.x + dstRect.w / 2, dstRect.y + dstRect.h);
 
             // Origin dot
-            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
             SDL_Rect outer = {dstRect.x + dstRect.w / 2 - 2, dstRect.y + dstRect.h / 2 - 2, 4, 4};
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
             SDL_RenderFillRect(renderer, &outer);
-            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
             SDL_Rect inner = {dstRect.x + dstRect.w / 2 - 1, dstRect.y + dstRect.h / 2 - 1, 2, 2};
+            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
             SDL_RenderFillRect(renderer, &inner);
+
+            // Clicked points + label
+            for (size_t i = 0; i < clickPoints.size(); ++i) {
+                SDL_Point pt = clickPoints[i];
+                SDL_Rect dot = {pt.x - 2, pt.y - 2, 4, 4};
+                SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+                SDL_RenderFillRect(renderer, &dot);
+
+                ImVec2 labelPos(pt.x + 6.0f, pt.y - 6.0f);
+                ImGui::GetForegroundDrawList()->AddText(labelPos, IM_COL32(255, 255, 255, 255), std::to_string(i + 1).c_str());
+            }
         }
 
         ImGui::Render();
@@ -126,7 +166,6 @@ int main(int argc, char* argv[]) {
         SDL_Delay(16);
     }
 
-    // Cleanup
     if (texture) SDL_DestroyTexture(texture);
     ImGui_ImplSDLRenderer2_Shutdown();
     ImGui_ImplSDL2_Shutdown();
