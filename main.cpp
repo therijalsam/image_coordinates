@@ -87,7 +87,7 @@ int main(int argc, char* argv[]) {
                 finished = true;
 
                 // Append to details.txt
-                std::ofstream fout("/home/samrakshan-s-pc/CLionProjects/untitled2/details.txt", std::ios::app);
+                std::ofstream fout("../details.txt", std::ios::app);
                 if (fout.is_open()) {
                     fout << "Image: " << currentImage << "\n";
                     for (size_t i = 0; i < clickPoints.size(); ++i) {
