@@ -1,0 +1,8 @@
+build/
+*.o
+*.out
+CMakeFiles/
+CMakeCache.txt
+cmake-build-*/
+.vscode/
+*.png
